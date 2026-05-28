@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { RepositoriesService } from './repositories.service';
 import { CreateRepositoryDto } from './dto/create-repository.dto';
+import { ConnectRepositoryDto } from './dto/connect-repository.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RequestUser } from '../auth/strategies/jwt.strategy';
 
@@ -39,5 +40,14 @@ export class RepositoriesController {
   @Delete(':name')
   remove(@Request() req: { user: RequestUser }, @Param('name') name: string) {
     return this.repositoriesService.remove(req.user.id, name);
+  }
+
+  @Post(':name/connect')
+  connect(
+    @Request() req: { user: RequestUser },
+    @Param('name') name: string,
+    @Body() dto: ConnectRepositoryDto,
+  ) {
+    return this.repositoriesService.connect(req.user.id, name, dto);
   }
 }

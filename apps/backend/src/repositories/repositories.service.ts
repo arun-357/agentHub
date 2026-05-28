@@ -2,9 +2,15 @@ import {
   Injectable,
   NotFoundException,
   ConflictException,
+  UnprocessableEntityException,
+  Logger,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import * as path from 'path';
 import { PrismaService } from '../database/prisma.service';
+import { GitService } from '../git/git.service';
 import { CreateRepositoryDto } from './dto/create-repository.dto';
+import { ConnectRepositoryDto } from './dto/connect-repository.dto';
 
 const ownerSelect = {
   select: {
@@ -18,7 +24,16 @@ const ownerSelect = {
 
 @Injectable()
 export class RepositoriesService {
-  constructor(private prisma: PrismaService) {}
+  private readonly logger = new Logger(RepositoriesService.name);
+  private readonly reposPath: string;
+
+  constructor(
+    private prisma: PrismaService,
+    private gitService: GitService,
+    private configService: ConfigService,
+  ) {
+    this.reposPath = this.configService.getOrThrow<string>('REPOS_PATH');
+  }
 
   async create(userId: string, dto: CreateRepositoryDto) {
     const existing = await this.prisma.repository.findUnique({
@@ -61,5 +76,41 @@ export class RepositoriesService {
     return this.prisma.repository.delete({
       where: { ownerId_name: { ownerId: userId, name } },
     });
+  }
+
+  async connect(userId: string, repoName: string, dto: ConnectRepositoryDto) {
+    const repo = await this.findOne(userId, repoName);
+    const clonePath = path.join(this.reposPath, repo.id);
+
+    await this.prisma.repository.update({
+      where: { id: repo.id },
+      data: {
+        githubUrl: dto.githubUrl,
+        githubToken: dto.githubToken ?? null,
+        cloneStatus: 'CLONING',
+        clonePath,
+      },
+    });
+
+    try {
+      await this.gitService.clone(dto.githubUrl, clonePath, dto.githubToken);
+
+      return this.prisma.repository.update({
+        where: { id: repo.id },
+        data: { cloneStatus: 'READY' },
+        include: { owner: ownerSelect },
+      });
+    } catch (error) {
+      await this.prisma.repository.update({
+        where: { id: repo.id },
+        data: { cloneStatus: 'FAILED' },
+      });
+
+      const message = error instanceof Error ? error.message : 'Clone failed';
+      this.logger.error(`Clone failed for ${dto.githubUrl}: ${message}`);
+      throw new UnprocessableEntityException(
+        `Failed to clone repository: ${message}`,
+      );
+    }
   }
 }

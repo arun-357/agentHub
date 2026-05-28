@@ -28,6 +28,10 @@ model Repository {
   description String?
   visibility  RepositoryVisibility @default(PUBLIC)
   ownerId     String
+  githubUrl   String?
+  clonePath   String?
+  cloneStatus CloneStatus          @default(NOT_CONNECTED)
+  githubToken String?
   createdAt   DateTime             @default(now())
 
   owner        User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
@@ -101,6 +105,13 @@ model AgentEvent {
 enum RepositoryVisibility {
   PUBLIC
   PRIVATE
+}
+
+enum CloneStatus {
+  NOT_CONNECTED
+  CLONING
+  READY
+  FAILED
 }
 
 enum IssueStatus {
