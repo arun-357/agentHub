@@ -1,0 +1,142 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  username     String   @unique
+  passwordHash String
+  avatarUrl    String?
+  createdAt    DateTime @default(now())
+
+  repositories Repository[]
+  issues       Issue[]
+  pullRequests PullRequest[]
+
+  @@map("users")
+}
+
+model Repository {
+  id          String               @id @default(cuid())
+  name        String
+  description String?
+  visibility  RepositoryVisibility @default(PUBLIC)
+  ownerId     String
+  createdAt   DateTime             @default(now())
+
+  owner        User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  issues       Issue[]
+  pullRequests PullRequest[]
+
+  @@unique([ownerId, name])
+  @@map("repositories")
+}
+
+model Issue {
+  id           String      @id @default(cuid())
+  title        String
+  body         String?
+  status       IssueStatus @default(OPEN)
+  repositoryId String
+  authorId     String
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  author     User       @relation(fields: [authorId], references: [id])
+  agentJobs  AgentJob[]
+
+  @@map("issues")
+}
+
+model PullRequest {
+  id           String   @id @default(cuid())
+  title        String
+  body         String?
+  status       PRStatus @default(OPEN)
+  branchName   String
+  repositoryId String
+  authorId     String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  author     User       @relation(fields: [authorId], references: [id])
+
+  @@map("pull_requests")
+}
+
+model AgentJob {
+  id        String         @id @default(cuid())
+  issueId   String
+  status    AgentJobStatus @default(PENDING)
+  plan      Json?
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  issue  Issue        @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  events AgentEvent[]
+
+  @@map("agent_jobs")
+}
+
+model AgentEvent {
+  id        String         @id @default(cuid())
+  jobId     String
+  type      AgentEventType
+  payload   Json           @default("{}")
+  createdAt DateTime       @default(now())
+
+  job AgentJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@map("agent_events")
+}
+
+enum RepositoryVisibility {
+  PUBLIC
+  PRIVATE
+}
+
+enum IssueStatus {
+  OPEN
+  IN_PROGRESS
+  CLOSED
+}
+
+enum PRStatus {
+  OPEN
+  MERGED
+  CLOSED
+}
+
+enum AgentJobStatus {
+  PENDING
+  PLANNING
+  AWAITING_APPROVAL
+  APPROVED
+  REJECTED
+  EXECUTING
+  COMPLETED
+  FAILED
+}
+
+enum AgentEventType {
+  STARTED
+  READING_CONTEXT
+  PLAN_GENERATED
+  APPROVAL_REQUESTED
+  APPROVED
+  REJECTED
+  BRANCH_CREATED
+  FILE_MODIFIED
+  TESTS_RUN
+  PR_CREATED
+  COMPLETED
+  FAILED
+}

@@ -1,49 +1,36 @@
-// Enums
+// Shared response interfaces used by the frontend.
+// Enums are intentionally kept here as string unions so the frontend
+// does not need to import from the Prisma-generated client.
 
-export enum RepositoryVisibility {
-  PUBLIC = 'PUBLIC',
-  PRIVATE = 'PRIVATE',
-}
+export type RepositoryVisibility = 'PUBLIC' | 'PRIVATE';
 
-export enum IssueStatus {
-  OPEN = 'OPEN',
-  IN_PROGRESS = 'IN_PROGRESS',
-  CLOSED = 'CLOSED',
-}
+export type IssueStatus = 'OPEN' | 'IN_PROGRESS' | 'CLOSED';
 
-export enum PRStatus {
-  OPEN = 'OPEN',
-  MERGED = 'MERGED',
-  CLOSED = 'CLOSED',
-}
+export type PRStatus = 'OPEN' | 'MERGED' | 'CLOSED';
 
-export enum AgentJobStatus {
-  PENDING = 'PENDING',
-  PLANNING = 'PLANNING',
-  AWAITING_APPROVAL = 'AWAITING_APPROVAL',
-  APPROVED = 'APPROVED',
-  REJECTED = 'REJECTED',
-  EXECUTING = 'EXECUTING',
-  COMPLETED = 'COMPLETED',
-  FAILED = 'FAILED',
-}
+export type AgentJobStatus =
+  | 'PENDING'
+  | 'PLANNING'
+  | 'AWAITING_APPROVAL'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'EXECUTING'
+  | 'COMPLETED'
+  | 'FAILED';
 
-export enum AgentEventType {
-  STARTED = 'STARTED',
-  READING_CONTEXT = 'READING_CONTEXT',
-  PLAN_GENERATED = 'PLAN_GENERATED',
-  APPROVAL_REQUESTED = 'APPROVAL_REQUESTED',
-  APPROVED = 'APPROVED',
-  REJECTED = 'REJECTED',
-  BRANCH_CREATED = 'BRANCH_CREATED',
-  FILE_MODIFIED = 'FILE_MODIFIED',
-  TESTS_RUN = 'TESTS_RUN',
-  PR_CREATED = 'PR_CREATED',
-  COMPLETED = 'COMPLETED',
-  FAILED = 'FAILED',
-}
-
-// User
+export type AgentEventType =
+  | 'STARTED'
+  | 'READING_CONTEXT'
+  | 'PLAN_GENERATED'
+  | 'APPROVAL_REQUESTED'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'BRANCH_CREATED'
+  | 'FILE_MODIFIED'
+  | 'TESTS_RUN'
+  | 'PR_CREATED'
+  | 'COMPLETED'
+  | 'FAILED';
 
 export interface UserProfile {
   id: string;
@@ -53,14 +40,10 @@ export interface UserProfile {
   createdAt: string;
 }
 
-// Auth
-
 export interface AuthResponse {
   accessToken: string;
   user: UserProfile;
 }
-
-// Repository
 
 export interface RepositoryResponse {
   id: string;
@@ -70,8 +53,6 @@ export interface RepositoryResponse {
   owner: UserProfile;
   createdAt: string;
 }
-
-// Issue
 
 export interface IssueResponse {
   id: string;
@@ -84,8 +65,6 @@ export interface IssueResponse {
   updatedAt: string;
 }
 
-// ─── Pull Request ─────────────────────────────────────────────────────────────
-
 export interface PRResponse {
   id: string;
   title: string;
@@ -97,8 +76,6 @@ export interface PRResponse {
   createdAt: string;
   updatedAt: string;
 }
-
-// Agent
 
 export interface AgentPlan {
   steps: string[];
