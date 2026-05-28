@@ -5,6 +5,7 @@ import { DatabaseModule } from './database/database.module';
 import { AuthModule } from './auth/auth.module';
 import { RepositoriesModule } from './repositories/repositories.module';
 import { IssuesModule } from './issues/issues.module';
+import { PullRequestsModule } from './pull-requests/pull-requests.module';
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { IssuesModule } from './issues/issues.module';
     AuthModule,
     RepositoriesModule,
     IssuesModule,
+    PullRequestsModule,
   ],
   controllers: [AppController],
 })
