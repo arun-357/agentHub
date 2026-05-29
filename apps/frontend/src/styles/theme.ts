@@ -78,6 +78,12 @@ export const theme = {
     base: '180ms cubic-bezier(0.2, 0.7, 0.2, 1)',
     slow: '320ms cubic-bezier(0.2, 0.7, 0.2, 1)',
   },
+
+  bp: {
+    mobile: '480px',
+    tablet: '768px',
+    desktop: '1024px',
+  },
 } as const;
 
 export type Theme = typeof theme;

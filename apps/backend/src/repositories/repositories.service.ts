@@ -2,15 +2,14 @@ import {
   Injectable,
   NotFoundException,
   ConflictException,
-  UnprocessableEntityException,
-  Logger,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import * as fs from 'fs';
 import * as path from 'path';
+import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../database/prisma.service';
 import { GitService } from '../git/git.service';
 import { CreateRepositoryDto } from './dto/create-repository.dto';
-import { ConnectRepositoryDto } from './dto/connect-repository.dto';
+import { CreateBranchDto } from './dto/create-branch.dto';
 
 const ownerSelect = {
   select: {
@@ -24,7 +23,6 @@ const ownerSelect = {
 
 @Injectable()
 export class RepositoriesService {
-  private readonly logger = new Logger(RepositoriesService.name);
   private readonly reposPath: string;
 
   constructor(
@@ -33,6 +31,10 @@ export class RepositoriesService {
     private configService: ConfigService,
   ) {
     this.reposPath = this.configService.getOrThrow<string>('REPOS_PATH');
+  }
+
+  getRepoPath(repoId: string): string {
+    return path.join(this.reposPath, repoId);
   }
 
   async create(userId: string, dto: CreateRepositoryDto) {
@@ -44,10 +46,23 @@ export class RepositoriesService {
       throw new ConflictException(`Repository "${dto.name}" already exists`);
     }
 
-    return this.prisma.repository.create({
+    const repo = await this.prisma.repository.create({
       data: { ...dto, ownerId: userId },
       include: { owner: ownerSelect },
     });
+
+    const repoPath = this.getRepoPath(repo.id);
+    fs.mkdirSync(repoPath, { recursive: true });
+
+    // Initialize as a git repository
+    await this.gitService.init(repoPath);
+    fs.writeFileSync(
+      path.join(repoPath, 'README.md'),
+      `# ${dto.name}\n\n${dto.description || 'A new repository on AgentHub.'}\n`,
+    );
+    await this.gitService.commit(repoPath, 'Initial commit', true);
+
+    return repo;
   }
 
   findAll(userId: string) {
@@ -72,45 +87,55 @@ export class RepositoriesService {
   }
 
   async remove(userId: string, name: string) {
-    await this.findOne(userId, name);
+    const repo = await this.findOne(userId, name);
+    const repoPath = this.getRepoPath(repo.id);
+    if (fs.existsSync(repoPath)) {
+      fs.rmSync(repoPath, { recursive: true, force: true });
+    }
     return this.prisma.repository.delete({
       where: { ownerId_name: { ownerId: userId, name } },
     });
   }
 
-  async connect(userId: string, repoName: string, dto: ConnectRepositoryDto) {
+  async getBranches(userId: string, name: string) {
+    const repo = await this.findOne(userId, name);
+    const repoPath = this.getRepoPath(repo.id);
+    const result = await this.gitService.getBranches(repoPath);
+    return {
+      current: result.current,
+      branches: Object.values(result.branches).map((b) => ({
+        name: b.name,
+        current: b.current,
+        commit: b.commit,
+        label: b.label,
+      })),
+    };
+  }
+
+  async createBranch(userId: string, repoName: string, dto: CreateBranchDto) {
     const repo = await this.findOne(userId, repoName);
-    const clonePath = path.join(this.reposPath, repo.id);
+    const repoPath = this.getRepoPath(repo.id);
+    await this.gitService.createBranch(repoPath, dto.name, dto.from ?? 'main');
+    // Switch back to main after creating
+    await this.gitService.checkoutBranch(repoPath, 'main');
+    return { name: dto.name, from: dto.from ?? 'main', created: true };
+  }
 
-    await this.prisma.repository.update({
-      where: { id: repo.id },
-      data: {
-        githubUrl: dto.githubUrl,
-        githubToken: dto.githubToken ?? null,
-        cloneStatus: 'CLONING',
-        clonePath,
-      },
-    });
-
+  async getCommits(userId: string, name: string, limit = 30, branch?: string) {
+    const repo = await this.findOne(userId, name);
+    const repoPath = this.getRepoPath(repo.id);
     try {
-      await this.gitService.clone(dto.githubUrl, clonePath, dto.githubToken);
-
-      return this.prisma.repository.update({
-        where: { id: repo.id },
-        data: { cloneStatus: 'READY' },
-        include: { owner: ownerSelect },
-      });
-    } catch (error) {
-      await this.prisma.repository.update({
-        where: { id: repo.id },
-        data: { cloneStatus: 'FAILED' },
-      });
-
-      const message = error instanceof Error ? error.message : 'Clone failed';
-      this.logger.error(`Clone failed for ${dto.githubUrl}: ${message}`);
-      throw new UnprocessableEntityException(
-        `Failed to clone repository: ${message}`,
-      );
+      const log = await this.gitService.getLog(repoPath, limit, branch);
+      return log.all.map((c) => ({
+        hash: c.hash.slice(0, 7),
+        fullHash: c.hash,
+        message: c.message,
+        author: c.author_name,
+        email: c.author_email,
+        date: c.date,
+      }));
+    } catch {
+      return [];
     }
   }
 }

@@ -1,6 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { simpleGit, SimpleGit } from 'simple-git';
-import * as fs from 'fs';
 
 @Injectable()
 export class GitService {
@@ -10,57 +9,138 @@ export class GitService {
     return simpleGit(repoPath);
   }
 
-  private buildAuthUrl(githubUrl: string, token?: string): string {
-    if (!token) return githubUrl;
-    // Inject token: https://token@github.com/user/repo
-    return githubUrl.replace('https://', `https://${token}@`);
+  async init(repoPath: string): Promise<void> {
+    const git = simpleGit(repoPath);
+    await git.init();
+    await git.addConfig('user.name', 'AgentHub');
+    await git.addConfig('user.email', 'agent@agenthub.local');
+    this.logger.log(`Git initialized: ${repoPath}`);
   }
 
-  async clone(githubUrl: string, clonePath: string, token?: string): Promise<void> {
-    const authUrl = this.buildAuthUrl(githubUrl, token);
+  async createBranch(
+    repoPath: string,
+    branchName: string,
+    from = 'main',
+  ): Promise<void> {
+    const git = this.getGit(repoPath);
+    await git.checkout(from);
+    await git.checkoutLocalBranch(branchName);
+    this.logger.log(`Branch created: ${branchName} from ${from}`);
+  }
 
-    if (fs.existsSync(clonePath)) {
-      fs.rmSync(clonePath, { recursive: true, force: true });
+  async checkoutBranch(repoPath: string, branchName: string): Promise<void> {
+    await this.getGit(repoPath).checkout(branchName);
+  }
+
+  async commit(
+    repoPath: string,
+    message: string,
+    addAll = false,
+  ): Promise<void> {
+    const git = this.getGit(repoPath);
+    try {
+      if (addAll) {
+        await git.add('.');
+      } else {
+        await git.add('-u');
+      }
+      await git.commit(message);
+    } catch {
+      // nothing to commit or repo not initialized — silently ignore
     }
-
-    fs.mkdirSync(clonePath, { recursive: true });
-
-    this.logger.log(`Cloning ${githubUrl} → ${clonePath}`);
-    await simpleGit().clone(authUrl, clonePath);
-    this.logger.log(`Clone complete: ${clonePath}`);
   }
 
-  async pull(clonePath: string): Promise<void> {
-    await this.getGit(clonePath).pull();
+  async getStatus(repoPath: string) {
+    return this.getGit(repoPath).status();
   }
 
-  async createBranch(clonePath: string, branchName: string): Promise<void> {
-    await this.getGit(clonePath).checkoutLocalBranch(branchName);
-    this.logger.log(`Branch created: ${branchName}`);
+  async getDiff(repoPath: string): Promise<string> {
+    return this.getGit(repoPath).diff();
   }
 
-  async commit(clonePath: string, message: string): Promise<void> {
-    const git = this.getGit(clonePath);
-    await git.add('.');
-    await git.commit(message);
-  }
-
-  async push(clonePath: string, branchName: string, token?: string): Promise<void> {
-    const git = this.getGit(clonePath);
-    // Set remote URL with token for auth
-    if (token) {
-      const remoteUrl = await git.remote(['get-url', 'origin']);
-      const authUrl = this.buildAuthUrl((remoteUrl ?? '').trim(), token);
-      await git.remote(['set-url', 'origin', authUrl]);
+  async getDiffBetween(
+    repoPath: string,
+    base: string,
+    head: string,
+  ): Promise<string> {
+    try {
+      return await this.getGit(repoPath).diff([`${base}...${head}`]);
+    } catch {
+      return '';
     }
-    await git.push('origin', branchName, ['--set-upstream']);
   }
 
-  async getStatus(clonePath: string) {
-    return this.getGit(clonePath).status();
+  async getBranches(repoPath: string) {
+    return this.getGit(repoPath).branch();
   }
 
-  async getDiff(clonePath: string): Promise<string> {
-    return this.getGit(clonePath).diff();
+  async getLog(repoPath: string, limit = 30, branch?: string) {
+    const git = this.getGit(repoPath);
+    if (branch) {
+      return git.log([branch, `--max-count=${limit}`]);
+    }
+    return git.log({ maxCount: limit });
+  }
+
+  async getCurrentBranch(repoPath: string): Promise<string> {
+    const result = await this.getGit(repoPath).branch();
+    return result.current;
+  }
+
+  async merge(repoPath: string, branchToMerge: string): Promise<void> {
+    const git = this.getGit(repoPath);
+    await git.merge([
+      branchToMerge,
+      '--no-ff',
+      '-m',
+      `Merge branch '${branchToMerge}'`,
+    ]);
+    this.logger.log(`Merged ${branchToMerge}`);
+  }
+
+  async listFilesAtBranch(
+    repoPath: string,
+    branch: string,
+    subPath = '',
+  ): Promise<Array<{ name: string; type: 'file' | 'dir'; size: number }>> {
+    const git = this.getGit(repoPath);
+    const treePath = subPath ? `${subPath}/` : '';
+    try {
+      const lsArgs = treePath
+        ? ['ls-tree', '-l', branch, treePath]
+        : ['ls-tree', '-l', branch];
+      const raw = await git.raw(lsArgs);
+      if (!raw.trim()) return [];
+      return raw
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => {
+          const tabIdx = line.indexOf('\t');
+          const meta = line.slice(0, tabIdx).trim().split(/\s+/);
+          const name = line.slice(tabIdx + 1);
+          const isDir = meta[1] === 'tree';
+          const size = isDir ? 0 : parseInt(meta[3]) || 0;
+          return {
+            name,
+            type: isDir ? ('dir' as const) : ('file' as const),
+            size,
+          };
+        })
+        .sort((a, b) => {
+          if (a.type !== b.type) return a.type === 'dir' ? -1 : 1;
+          return a.name.localeCompare(b.name);
+        });
+    } catch {
+      return [];
+    }
+  }
+
+  async getFileContentAtBranch(
+    repoPath: string,
+    branch: string,
+    filePath: string,
+  ): Promise<string> {
+    const git = this.getGit(repoPath);
+    return git.raw(['show', `${branch}:${filePath}`]);
   }
 }

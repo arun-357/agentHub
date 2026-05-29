@@ -17,12 +17,11 @@
     "strictNullChecks": true,
     "forceConsistentCasingInFileNames": true,
     "noImplicitAny": false,
-    "ignoreDeprecations": "6.0",
+    "ignoreDeprecations": "5.0",
     "paths": {
       "@agenthub/types": ["../../packages/types/src/index.ts"]
     }
   },
   "include": ["src"],
-  "exclude": ["node_modules", "dist", "test"],
-  "ignoreDeprecations": "6.0"
+  "exclude": ["node_modules", "dist", "test"]
 }

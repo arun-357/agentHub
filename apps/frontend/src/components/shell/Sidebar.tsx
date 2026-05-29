@@ -1,10 +1,18 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import styled from '@emotion/styled';
 import { useRouter, usePathname } from 'next/navigation';
 import { theme } from '@/styles/theme';
 import { Icon } from '@/components/ui/Icon';
 import { useAuth } from '@/context/auth-context';
+import { api } from '@/lib/api';
+
+interface Repo {
+  id: string;
+  name: string;
+  owner: { username: string };
+}
 
 const SidebarRoot = styled.aside`
   background: ${theme.colors.bg1};
@@ -12,6 +20,10 @@ const SidebarRoot = styled.aside`
   display: flex;
   flex-direction: column;
   overflow: hidden;
+
+  @media (max-width: ${theme.bp.tablet}) {
+    display: none;
+  }
 `;
 
 const Logo = styled.div`
@@ -104,25 +116,6 @@ const Item = styled.li<{ active?: boolean }>`
   .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
 `;
 
-const Badge = styled.span<{ amber?: boolean }>`
-  font-size: 11px;
-  color: ${({ amber }) => amber ? theme.colors.amber : theme.colors.fg3};
-  font-family: ${theme.fonts.mono};
-  background: ${theme.colors.bgInset};
-  border: 1px solid ${theme.colors.line1};
-  border-radius: ${theme.radii.pill};
-  padding: 1px 7px;
-  font-weight: 500;
-`;
-
-const AgentDot = styled.span`
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: ${theme.colors.brand};
-  box-shadow: 0 0 0 3px ${theme.colors.brandSoft};
-`;
-
 const Divider = styled.div`
   height: 1px;
   background: ${theme.colors.line1};
@@ -153,7 +146,6 @@ const Avatar = styled.span`
   color: #6b2a0a;
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.02em;
   flex-shrink: 0;
 `;
 
@@ -179,7 +171,14 @@ const OnlineStatus = styled.span`
 export function Sidebar() {
   const router = useRouter();
   const pathname = usePathname();
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
+  const [repos, setRepos] = useState<Repo[]>([]);
+
+  useEffect(() => {
+    if (user) {
+      api.get<Repo[]>('/repositories').then(setRepos).catch(() => {});
+    }
+  }, [user]);
 
   const initials = user?.username?.slice(0, 2).toUpperCase() ?? '??';
 
@@ -201,18 +200,36 @@ export function Sidebar() {
           <span className="icon"><Icon name="book" size={15} /></span>
           <span className="label">All repositories</span>
         </Item>
-        <Item>
-          <span className="icon"><Icon name="users" size={15} /></span>
-          <span className="label">Team activity</span>
-        </Item>
       </List>
 
       <Divider />
 
       <Section>
         <Eyebrow>Pinned</Eyebrow>
+        <span
+          style={{ fontSize: 16, color: theme.colors.fg3, cursor: 'pointer', lineHeight: 1 }}
+          onClick={() => router.push('/dashboard/new')}
+          title="New repository"
+        >
+          +
+        </span>
       </Section>
       <List style={{ flex: 1 }}>
+        {repos.map((repo) => {
+          const repoPath = `/${repo.owner.username}/${repo.name}`;
+          const active = pathname === repoPath || pathname.startsWith(repoPath + '/');
+          return (
+            <Item key={repo.id} active={active} onClick={() => router.push(repoPath)}>
+              <span className="icon"><Icon name="book" size={15} /></span>
+              <span className="label">{repo.name}</span>
+            </Item>
+          );
+        })}
+        {repos.length === 0 && (
+          <li style={{ padding: '8px 10px', fontSize: 12, color: theme.colors.fg4, fontFamily: theme.fonts.sans }}>
+            No repositories yet
+          </li>
+        )}
       </List>
 
       <Footer>

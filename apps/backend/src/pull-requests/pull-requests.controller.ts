@@ -62,4 +62,22 @@ export class PullRequestsController {
     const repo = await this.repositoriesService.findOne(req.user.id, repoName);
     return this.pullRequestsService.update(repo.id, prId, dto);
   }
+
+  @Get(':prId/diff')
+  getDiff(
+    @Request() req: { user: RequestUser },
+    @Param('repoName') repoName: string,
+    @Param('prId') prId: string,
+  ) {
+    return this.pullRequestsService.getDiff(req.user.id, repoName, prId);
+  }
+
+  @Post(':prId/merge')
+  merge(
+    @Request() req: { user: RequestUser },
+    @Param('repoName') repoName: string,
+    @Param('prId') prId: string,
+  ) {
+    return this.pullRequestsService.merge(req.user.id, repoName, prId);
+  }
 }

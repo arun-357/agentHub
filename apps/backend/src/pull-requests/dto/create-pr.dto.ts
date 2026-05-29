@@ -12,4 +12,8 @@ export class CreatePRDto {
   @IsString()
   @MinLength(1)
   branchName!: string;
+
+  @IsOptional()
+  @IsString()
+  baseBranch?: string;
 }

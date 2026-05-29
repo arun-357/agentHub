@@ -2,9 +2,10 @@ import { Module } from '@nestjs/common';
 import { PullRequestsController } from './pull-requests.controller';
 import { PullRequestsService } from './pull-requests.service';
 import { RepositoriesModule } from '../repositories/repositories.module';
+import { GitModule } from '../git/git.module';
 
 @Module({
-  imports: [RepositoriesModule],
+  imports: [RepositoriesModule, GitModule],
   controllers: [PullRequestsController],
   providers: [PullRequestsService],
   exports: [PullRequestsService],

@@ -60,4 +60,3 @@ export const Button = styled.button<ButtonProps>`
   &:active { transform: translateY(0.5px); }
 `;
 
-Button.defaultProps = { variant: 'default', size: 'md' };

@@ -8,8 +8,8 @@ import { ShellGrid, Main, Content, Page } from '@/components/shell/AppShell';
 import { Sidebar } from '@/components/shell/Sidebar';
 import { Topbar } from '@/components/shell/Topbar';
 import { Button } from '@/components/ui/Button';
-import { Chip } from '@/components/ui/Chip';
 import { Icon } from '@/components/ui/Icon';
+import { SkeletonBlock, SkeletonCard } from '@/components/ui/Skeleton';
 import { useAuth } from '@/context/auth-context';
 import { api } from '@/lib/api';
 
@@ -18,11 +18,11 @@ interface Repository {
   name: string;
   description: string | null;
   visibility: 'PUBLIC' | 'PRIVATE';
-  cloneStatus: 'NOT_CONNECTED' | 'CLONING' | 'READY' | 'FAILED';
-  githubUrl: string | null;
   createdAt: string;
   owner: { id: string; username: string; email: string };
 }
+
+// ─── Styled Components ────────────────────────────────────────────────────────
 
 const PageHead = styled.div`
   display: flex;
@@ -48,13 +48,20 @@ const PageSub = styled.p`
   margin: 0;
 `;
 
+const HeadActions = styled.div`
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+`;
+
 const Grid = styled.div`
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 14px;
 
-  @media (max-width: 900px) {
+  @media (max-width: ${theme.bp.tablet}) {
     grid-template-columns: 1fr;
+    gap: 12px;
   }
 `;
 
@@ -67,7 +74,9 @@ const RepoCard = styled.div`
   border: 1px solid ${theme.colors.line2};
   border-radius: ${theme.radii.lg};
   cursor: pointer;
-  transition: border-color ${theme.transitions.base}, box-shadow ${theme.transitions.base};
+  transition:
+    border-color ${theme.transitions.base},
+    box-shadow ${theme.transitions.base};
   box-shadow: ${theme.shadows.sm};
 
   &:hover {
@@ -85,23 +94,23 @@ const CardTop = styled.div`
 
 const RepoName = styled.div`
   font-family: ${theme.fonts.sans};
-  color: ${theme.colors.brand};
   font-weight: 600;
   font-size: 15px;
+  color: ${theme.colors.brand};
 `;
 
-const Owner = styled.span`
+const OwnerPrefix = styled.span`
   color: ${theme.colors.fg3};
   font-weight: 500;
 `;
 
-const Desc = styled.div`
+const RepoDesc = styled.div`
   font-size: 13px;
   color: ${theme.colors.fg3};
   line-height: 1.55;
 `;
 
-const Stats = styled.div`
+const RepoMeta = styled.div`
   display: flex;
   gap: 14px;
   font-family: ${theme.fonts.sans};
@@ -111,34 +120,48 @@ const Stats = styled.div`
   flex-wrap: wrap;
 `;
 
-const StatusDot = styled.span<{ status: string }>`
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
+const VisibilityBadge = styled.span`
+  text-transform: capitalize;
+  font-size: 11px;
   font-weight: 500;
-  color: ${({ status }) =>
-    status === 'READY' ? theme.colors.green :
-    status === 'CLONING' ? theme.colors.cyan :
-    status === 'FAILED' ? theme.colors.red :
-    theme.colors.fg4};
-
-  &::before {
-    content: '';
-    display: inline-block;
-    width: 6px;
-    height: 6px;
-    border-radius: 999px;
-    background: currentColor;
-  }
 `;
 
-const Empty = styled.div`
+const EmptyState = styled.div`
   padding: 80px 30px;
   text-align: center;
   color: ${theme.colors.fg3};
   font-size: 14px;
+  font-family: ${theme.fonts.sans};
 `;
+
+const EmptyTitle = styled.p`
+  font-size: 16px;
+  font-weight: 600;
+  color: ${theme.colors.fg2};
+  margin: 0 0 8px;
+`;
+
+const EmptyActions = styled.div`
+  display: flex;
+  justify-content: center;
+  margin-top: 20px;
+`;
+
+function DashboardSkeleton() {
+  return (
+    <Grid>
+      {[1, 2, 3, 4].map(i => (
+        <SkeletonCard key={i}>
+          <SkeletonBlock h="18px" w="60%" />
+          <SkeletonBlock h="13px" w="85%" />
+          <SkeletonBlock h="13px" w="40%" />
+        </SkeletonCard>
+      ))}
+    </Grid>
+  );
+}
+
+// ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -152,88 +175,82 @@ export default function DashboardPage() {
       return;
     }
     if (user) {
-      api.get<Repository[]>('/repositories')
+      api
+        .get<Repository[]>('/repositories')
         .then(setRepos)
         .catch(console.error)
         .finally(() => setFetching(false));
     }
   }, [user, loading, router]);
 
-  if (loading || fetching) return null;
-
-  return (
+  const shell = (children: React.ReactNode) => (
     <ShellGrid>
       <Sidebar />
       <Main>
-        <Topbar
-          segments={[{ label: 'repositories', current: true }]}
-          onNewIssue={() => router.push('/dashboard')}
-        />
+        <Topbar segments={[{ label: 'repositories', current: true }]} />
         <Content>
           <Page>
             <PageHead>
               <div>
                 <PageTitle>Repositories</PageTitle>
                 <PageSub>
-                  {repos.length} {repos.length === 1 ? 'repository' : 'repositories'}
-                  {repos.filter(r => r.cloneStatus === 'READY').length > 0 &&
-                    ` · ${repos.filter(r => r.cloneStatus === 'READY').length} connected`}
+                  {fetching
+                    ? 'Loading…'
+                    : `${repos.length} ${repos.length === 1 ? 'repository' : 'repositories'}`}
                 </PageSub>
               </div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <Button variant="ghost"><Icon name="search" size={12} /> Find a repo</Button>
+              <HeadActions>
                 <Button onClick={() => router.push('/dashboard/new')}>
                   <Icon name="plus" size={12} /> New repository
                 </Button>
-              </div>
+              </HeadActions>
             </PageHead>
-
-            {repos.length === 0 ? (
-              <Empty>
-                <p>No repositories yet.</p>
-                <Button variant="primary" style={{ marginTop: 16 }} onClick={() => router.push('/dashboard/new')}>
-                  <Icon name="plus" size={12} /> Create your first repository
-                </Button>
-              </Empty>
-            ) : (
-              <Grid>
-                {repos.map(repo => (
-                  <RepoCard
-                    key={repo.id}
-                    onClick={() => router.push(`/${repo.owner.username}/${repo.name}`)}
-                  >
-                    <CardTop>
-                      <RepoName>
-                        <Owner>{repo.owner.username}/</Owner>{repo.name}
-                      </RepoName>
-                      <StatusDot status={repo.cloneStatus}>
-                        {repo.cloneStatus === 'READY' ? 'connected' :
-                         repo.cloneStatus === 'CLONING' ? 'cloning…' :
-                         repo.cloneStatus === 'FAILED' ? 'failed' :
-                         'not connected'}
-                      </StatusDot>
-                    </CardTop>
-                    <Desc>{repo.description || 'No description'}</Desc>
-                    <Stats>
-                      <span style={{ textTransform: 'capitalize', fontSize: 11 }}>
-                        {repo.visibility.toLowerCase()}
-                      </span>
-                      {repo.githubUrl && (
-                        <span style={{ color: theme.colors.brand }}>
-                          <Icon name="link" size={11} /> {repo.githubUrl.replace('https://github.com/', '')}
-                        </span>
-                      )}
-                      <span style={{ marginLeft: 'auto' }}>
-                        {new Date(repo.createdAt).toLocaleDateString()}
-                      </span>
-                    </Stats>
-                  </RepoCard>
-                ))}
-              </Grid>
-            )}
+            {children}
           </Page>
         </Content>
       </Main>
     </ShellGrid>
+  );
+
+  if (loading || fetching) return shell(<DashboardSkeleton />);
+
+  if (repos.length === 0) {
+    return shell(
+      <EmptyState>
+        <EmptyTitle>No repositories yet</EmptyTitle>
+        <p>Create your first repository to start building with AI agents.</p>
+        <EmptyActions>
+          <Button
+            variant="primary"
+            onClick={() => router.push('/dashboard/new')}
+          >
+            <Icon name="plus" size={12} /> Create repository
+          </Button>
+        </EmptyActions>
+      </EmptyState>
+    );
+  }
+
+  return shell(
+    <Grid>
+      {repos.map(repo => (
+        <RepoCard
+          key={repo.id}
+          onClick={() => router.push(`/${repo.owner.username}/${repo.name}`)}
+        >
+          <CardTop>
+            <RepoName>
+              <OwnerPrefix>{repo.owner.username}/</OwnerPrefix>
+              {repo.name}
+            </RepoName>
+            <VisibilityBadge>{repo.visibility.toLowerCase()}</VisibilityBadge>
+          </CardTop>
+          <RepoDesc>{repo.description || 'No description'}</RepoDesc>
+          <RepoMeta>
+            <span>{new Date(repo.createdAt).toLocaleDateString()}</span>
+          </RepoMeta>
+        </RepoCard>
+      ))}
+    </Grid>
   );
 }
