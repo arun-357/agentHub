@@ -22,6 +22,8 @@ The result: the speed of AI with the oversight of a senior engineer.
 - **Real git operations** — branches, commits, diffs, and merges on real on-disk git repositories
 - **Real-time event streaming** — live activity timeline via Socket.IO as the agent works
 - **MCP tool layer** — agent uses structured tools (`readFile`, `writeFile`, `createBranch`) rather than free-form shell access
+- **Syntax-highlighted file browser** — VS Code–quality highlighting via Shiki (`github-light` theme), language detected from extension
+- **Full issue and PR lifecycle** — close, delete, and automatic cleanup of linked agent jobs and open PRs
 
 ---
 
@@ -261,11 +263,13 @@ All routes are prefixed `/api` and require `Authorization: Bearer <token>` (exce
 | POST | `/repositories/:name/issues` | Create issue |
 | GET | `/repositories/:name/issues/:id` | Get single issue (includes agentJobs) |
 | PATCH | `/repositories/:name/issues/:id` | Update issue |
+| DELETE | `/repositories/:name/issues/:id` | Delete issue (closes linked open PRs, cascades AgentJob/Events) |
 
 ### Agent Jobs
 
 | Method | Path | Body | Description |
 |--------|------|------|-------------|
+| GET | `/agent-jobs` | — | List all jobs for authenticated user (Agent Activity feed) |
 | POST | `/agent-jobs` | `{ issueId }` | Create job + start planning in background |
 | GET | `/agent-jobs/:jobId` | — | Get job with all events |
 | POST | `/agent-jobs/:jobId/approve` | — | Approve plan → triggers execution |
@@ -278,7 +282,9 @@ All routes are prefixed `/api` and require `Authorization: Bearer <token>` (exce
 | GET | `/repositories/:name/pulls` | List PRs |
 | POST | `/repositories/:name/pulls` | Create PR |
 | GET | `/repositories/:name/pulls/:id` | Get PR with diff |
-| POST | `/repositories/:name/pulls/:id/merge` | Merge PR |
+| POST | `/repositories/:name/pulls/:id/merge` | Merge PR (fast-forward into base branch) |
+| POST | `/repositories/:name/pulls/:id/close` | Close PR (sets status CLOSED) |
+| DELETE | `/repositories/:name/pulls/:id` | Delete PR |
 
 ### Files
 
