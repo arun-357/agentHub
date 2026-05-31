@@ -1,5 +1,6 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
+import { IoAdapter } from '@nestjs/platform-socket.io';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
@@ -19,6 +20,9 @@ async function bootstrap() {
     origin: 'http://localhost:3000',
     credentials: true,
   });
+
+  // Socket.IO adapter for Phase 15 real-time agent events
+  app.useWebSocketAdapter(new IoAdapter(app));
 
   const port = process.env.PORT ?? 3001;
   await app.listen(port);

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import styled from '@emotion/styled';
 import { theme } from '@/styles/theme';
@@ -13,8 +13,32 @@ import { Icon } from '@/components/ui/Icon';
 import { SkeletonBlock, SkeletonText, SkeletonCard } from '@/components/ui/Skeleton';
 import { useAuth } from '@/context/auth-context';
 import { api } from '@/lib/api';
+import { useAgentEvents, type AgentEvent } from '@/hooks/useAgentEvents';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
+
+interface PlanStep {
+  type: 'create_branch' | 'read_file' | 'edit_file' | 'create_file' | 'create_pr';
+  name?: string;
+  file?: string;
+  title?: string;
+  description: string;
+}
+
+interface AgentPlan {
+  summary: string;
+  steps: PlanStep[];
+}
+
+interface AgentJob {
+  id: string;
+  issueId: string;
+  status: string;
+  plan: AgentPlan | null;
+  events: AgentEvent[];
+  createdAt: string;
+  updatedAt: string;
+}
 
 interface Issue {
   id: string;
@@ -22,19 +46,39 @@ interface Issue {
   body: string | null;
   status: string;
   repositoryId: string;
+  authorId: string;
   createdAt: string;
   author: { id: string; username: string; email: string };
-  agentJobs?: AgentJob[];
+  agentJobs?: { id: string; status: string }[];
 }
 
-interface AgentJob {
-  id: string;
-  issueId: string;
-  status: string;
-  plan: { steps: string[]; risks: string[]; filesInvolved: string[]; estimatedChanges: string } | null;
-  createdAt: string;
-  updatedAt: string;
-}
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+
+const EVENT_LABELS: Record<string, string> = {
+  STARTED: 'Agent started',
+  READING_CONTEXT: 'Reading issue & repo context',
+  PLAN_GENERATED: 'Plan generated',
+  APPROVAL_REQUESTED: 'Awaiting human approval',
+  APPROVED: 'Plan approved',
+  REJECTED: 'Plan rejected',
+  BRANCH_CREATED: 'Branch created',
+  FILE_MODIFIED: 'File modified',
+  TESTS_RUN: 'Tests run',
+  PR_CREATED: 'Pull request created',
+  COMPLETED: 'Completed',
+  FAILED: 'Failed',
+};
+
+const STEP_ICONS: Record<string, string> = {
+  create_branch: 'branch',
+  read_file: 'code',
+  edit_file: 'code',
+  create_file: 'plus',
+  create_pr: 'git-pull-request',
+};
+
+const isActive = (status: string) =>
+  ['PENDING', 'PLANNING', 'EXECUTING'].includes(status);
 
 // ─── Styled Components ────────────────────────────────────────────────────────
 
@@ -227,16 +271,26 @@ const AgentBody = styled.div`
   padding: 16px 20px;
 `;
 
-const PlanHeader = styled.div`
+const StatusLabel = styled.div`
   font-size: 13px;
-  font-weight: 600;
-  color: ${theme.colors.fg2};
-  margin-bottom: 6px;
+  color: ${theme.colors.fg3};
+  margin-bottom: 14px;
   font-family: ${theme.fonts.sans};
 `;
 
-const PlanSummary = styled.div`
-  font-size: 13px;
+const PlanSummaryText = styled.div`
+  font-size: 13.5px;
+  color: ${theme.colors.fg2};
+  line-height: 1.6;
+  margin-bottom: 12px;
+  font-family: ${theme.fonts.sans};
+`;
+
+const PlanHeader = styled.div`
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
   color: ${theme.colors.fg3};
   margin-bottom: 8px;
   font-family: ${theme.fonts.sans};
@@ -244,7 +298,7 @@ const PlanSummary = styled.div`
 
 const PlanList = styled.ul`
   list-style: none;
-  margin: 12px 0 0;
+  margin: 0 0 14px;
   padding: 0;
   background: ${theme.colors.bgInset};
   border: 1px solid ${theme.colors.line1};
@@ -255,8 +309,8 @@ const PlanList = styled.ul`
 const PlanStep = styled.li`
   display: flex;
   align-items: flex-start;
-  gap: 12px;
-  padding: 11px 14px;
+  gap: 10px;
+  padding: 10px 14px;
   border-bottom: 1px solid ${theme.colors.line1};
   font-size: 13px;
   color: ${theme.colors.fg2};
@@ -265,37 +319,42 @@ const PlanStep = styled.li`
   &:last-child { border-bottom: none; }
 `;
 
-const PlanNum = styled.span`
+const PlanStepIcon = styled.span`
   color: ${theme.colors.fg4};
-  width: 22px;
   flex-shrink: 0;
-  font-family: ${theme.fonts.mono};
-  font-size: 12px;
-  font-weight: 500;
+  margin-top: 1px;
 `;
 
-const PlanRisks = styled.div`
-  margin-top: 12px;
-  font-size: 12px;
-  color: ${theme.colors.amber};
-  font-family: ${theme.fonts.sans};
+const PlanStepText = styled.span`
+  flex: 1;
+  min-width: 0;
+`;
+
+const PlanStepFile = styled.code`
+  font-size: 11.5px;
+  font-family: ${theme.fonts.mono};
+  color: ${theme.colors.brand};
+  background: ${theme.colors.brandSoft};
+  border-radius: ${theme.radii.sm};
+  padding: 0 4px;
+  margin-left: 6px;
 `;
 
 const ApprovalGate = styled.div`
-  margin-top: 14px;
   padding: 14px 16px;
   background: linear-gradient(180deg, #fffaeb 0%, #fff8e0 100%);
   border: 1px solid #f0d68a;
   border-radius: ${theme.radii.lg};
+  margin-top: 4px;
 `;
 
 const ApprovalLabel = styled.div`
-  font-size: 12px;
+  font-size: 11px;
   color: ${theme.colors.amber};
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
   font-family: ${theme.fonts.sans};
 `;
 
@@ -312,11 +371,70 @@ const ApprovalActions = styled.div`
   gap: 8px;
 `;
 
-const StatusLabel = styled.span`
-  font-size: 13px;
+// Events timeline
+const Timeline = styled.div`
+  margin-top: 16px;
+  border-top: 1px solid ${theme.colors.line1};
+  padding-top: 14px;
+`;
+
+const TimelineHeader = styled.div`
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
   color: ${theme.colors.fg3};
-  margin-bottom: 12px;
-  display: block;
+  margin-bottom: 10px;
+  font-family: ${theme.fonts.sans};
+`;
+
+const TimelineItem = styled.div`
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 5px 0;
+  font-size: 12.5px;
+  font-family: ${theme.fonts.sans};
+  color: ${theme.colors.fg2};
+`;
+
+const TimelineDot = styled.div<{ variant?: 'success' | 'error' | 'default' }>`
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-top: 4px;
+  flex-shrink: 0;
+  background: ${({ variant }) =>
+    variant === 'success'
+      ? theme.colors.brand
+      : variant === 'error'
+        ? theme.colors.red
+        : theme.colors.fg4};
+`;
+
+const TimelineTime = styled.span`
+  margin-left: auto;
+  color: ${theme.colors.fg4};
+  font-size: 11px;
+  white-space: nowrap;
+`;
+
+const TimelinePayload = styled.code`
+  font-size: 11px;
+  font-family: ${theme.fonts.mono};
+  color: ${theme.colors.fg3};
+  margin-left: 4px;
+`;
+
+// Error
+const ErrorBanner = styled.div`
+  background: ${theme.colors.redSoft};
+  border: 1px solid #f3b8be;
+  border-radius: ${theme.radii.md};
+  padding: 10px 14px;
+  font-size: 13px;
+  color: ${theme.colors.red};
+  margin-top: 12px;
   font-family: ${theme.fonts.sans};
 `;
 
@@ -354,18 +472,6 @@ const RailLabel = styled.span`
   min-width: 60px;
 `;
 
-// Error
-const ErrorBanner = styled.div`
-  background: ${theme.colors.redSoft};
-  border: 1px solid #f3b8be;
-  border-radius: ${theme.radii.md};
-  padding: 10px 14px;
-  font-size: 13px;
-  color: ${theme.colors.red};
-  margin-top: 12px;
-  font-family: ${theme.fonts.sans};
-`;
-
 // Skeleton
 function IssueSkeleton() {
   return (
@@ -398,61 +504,109 @@ function IssueSkeleton() {
   );
 }
 
+function dotVariant(type: string): 'success' | 'error' | 'default' {
+  if (type === 'COMPLETED' || type === 'APPROVED' || type === 'PR_CREATED') return 'success';
+  if (type === 'FAILED' || type === 'REJECTED') return 'error';
+  return 'default';
+}
+
+function eventPayloadHint(event: AgentEvent): string | null {
+  const p = event.payload;
+  if (p.branch) return String(p.branch);
+  if (p.file) return String(p.file);
+  if (p.title) return String(p.title);
+  return null;
+}
+
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function IssueDetailPage() {
   const router = useRouter();
   const params = useParams();
   const { user, loading } = useAuth();
+
   const [issue, setIssue] = useState<Issue | null>(null);
+  const [job, setJob] = useState<AgentJob | null>(null);
   const [assigning, setAssigning] = useState(false);
   const [approving, setApproving] = useState(false);
-  const [rejectError, setRejectError] = useState('');
+  const [actionError, setActionError] = useState('');
 
   const username = params.username as string;
   const repoName = params.repoName as string;
   const issueId = params.issueId as string;
 
+  const fetchJob = useCallback(async (jobId: string) => {
+    const j = await api.get<AgentJob>(`/agent-jobs/${jobId}`).catch(() => null);
+    if (j) setJob(j);
+  }, []);
+
+  // Refetch job when agent reaches a terminal state — called from inside the
+  // socket event handler (async callback), not an effect body
+  const handleTerminalEvent = useCallback(() => {
+    if (job) void fetchJob(job.id);
+  }, [job, fetchJob]);
+
+  // Phase 15 — real-time socket events for the active job
+  const socketEvents = useAgentEvents(job?.id ?? null, handleTerminalEvent);
+
+  // Merged event list: historical (from job fetch) + live (from socket)
+  const allEvents = useMemo(() => {
+    const base = job?.events ?? [];
+    const baseIds = new Set(base.map(e => e.id));
+    return [...base, ...socketEvents.filter(e => !baseIds.has(e.id))];
+  }, [job?.events, socketEvents]);
+
   useEffect(() => {
     if (!loading && !user) { router.push('/login'); return; }
-    if (user) {
-      api.get<Issue>(`/repositories/${repoName}/issues/${issueId}`)
-        .then(setIssue)
-        .catch(console.error);
-    }
-  }, [user, loading, router, repoName, issueId]);
+    if (!user) return;
+
+    api.get<Issue>(`/repositories/${repoName}/issues/${issueId}`)
+      .then(async data => {
+        setIssue(data);
+        // If there's an existing job, fetch its full details (including events)
+        if (data.agentJobs?.[0]) {
+          await fetchJob(data.agentJobs[0].id);
+        }
+      })
+      .catch(console.error);
+  }, [user, loading, router, repoName, issueId, fetchJob]);
 
   async function handleAssignAgent() {
+    if (!issue) return;
     setAssigning(true);
+    setActionError('');
     try {
-      await api.post(`/repositories/${repoName}/issues/${issueId}/assign-agent`, {});
-      const updated = await api.get<Issue>(`/repositories/${repoName}/issues/${issueId}`);
-      setIssue(updated);
+      const newJob = await api.post<AgentJob>('/agent-jobs', { issueId: issue.id });
+      setJob(newJob);
     } catch (err) {
-      console.error(err);
-    } finally { setAssigning(false); }
+      setActionError((err as Error).message);
+    } finally {
+      setAssigning(false);
+    }
   }
 
   async function handleApprove() {
-    if (!issue?.agentJobs?.[0]) return;
+    if (!job) return;
     setApproving(true);
+    setActionError('');
     try {
-      await api.post(`/repositories/${repoName}/issues/${issueId}/approve`, {});
-      const updated = await api.get<Issue>(`/repositories/${repoName}/issues/${issueId}`);
-      setIssue(updated);
+      const updated = await api.post<AgentJob>(`/agent-jobs/${job.id}/approve`, {});
+      setJob(updated);
     } catch (err) {
-      console.error(err);
-    } finally { setApproving(false); }
+      setActionError((err as Error).message);
+    } finally {
+      setApproving(false);
+    }
   }
 
   async function handleReject() {
-    setRejectError('');
+    if (!job) return;
+    setActionError('');
     try {
-      await api.post(`/repositories/${repoName}/issues/${issueId}/reject`, {});
-      const updated = await api.get<Issue>(`/repositories/${repoName}/issues/${issueId}`);
-      setIssue(updated);
+      const updated = await api.post<AgentJob>(`/agent-jobs/${job.id}/reject`, {});
+      setJob(updated);
     } catch (err) {
-      setRejectError((err as Error).message);
+      setActionError((err as Error).message);
     }
   }
 
@@ -476,8 +630,8 @@ export default function IssueDetailPage() {
 
   if (loading || !issue) return shell(<IssueSkeleton />);
 
-  const job = issue.agentJobs?.[0];
   const statusVariant = issue.status === 'OPEN' ? 'open' : issue.status === 'CLOSED' ? 'closed' : 'running';
+  const jobStatus = job?.status ?? '';
 
   return shell(
     <>
@@ -512,10 +666,15 @@ export default function IssueDetailPage() {
               <div>
                 <AgentName>
                   AgentHub AI
-                  <ModelBadge>llama3</ModelBadge>
+                  <ModelBadge>llama3.2</ModelBadge>
                 </AgentName>
               </div>
-              {job && <AgentStatusText>{job.status.replace(/_/g, ' ')}</AgentStatusText>}
+              {job && (
+                <AgentStatusText>
+                  {isActive(jobStatus) && '⏳ '}
+                  {jobStatus.replace(/_/g, ' ').toLowerCase()}
+                </AgentStatusText>
+              )}
             </AgentHead>
 
             {!job ? (
@@ -530,29 +689,38 @@ export default function IssueDetailPage() {
                   <Icon name="agent" size={13} />
                   {assigning ? 'Assigning…' : 'Assign to agent'}
                 </Button>
+                {actionError && <ErrorBanner>{actionError}</ErrorBanner>}
               </AssignCta>
             ) : (
               <AgentBody>
-                <StatusLabel>Status: <strong>{job.status.replace(/_/g, ' ')}</strong></StatusLabel>
+                <StatusLabel>
+                  Status: <strong>{jobStatus.replace(/_/g, ' ')}</strong>
+                  {isActive(jobStatus) && ' — working…'}
+                </StatusLabel>
 
+                {/* Plan */}
                 {job.plan && (
                   <>
                     <PlanHeader>Implementation plan</PlanHeader>
-                    <PlanSummary>{job.plan.estimatedChanges}</PlanSummary>
+                    <PlanSummaryText>{job.plan.summary}</PlanSummaryText>
+
                     <PlanList>
                       {job.plan.steps.map((step, i) => (
                         <PlanStep key={i}>
-                          <PlanNum>{i + 1}.</PlanNum>
-                          <span>{step}</span>
+                          <PlanStepIcon>
+                            <Icon name={(STEP_ICONS[step.type] ?? 'code') as Parameters<typeof Icon>[0]['name']} size={12} />
+                          </PlanStepIcon>
+                          <PlanStepText>
+                            {step.description}
+                            {(step.file || step.name) && (
+                              <PlanStepFile>{step.file ?? step.name}</PlanStepFile>
+                            )}
+                          </PlanStepText>
                         </PlanStep>
                       ))}
                     </PlanList>
 
-                    {job.plan.risks.length > 0 && (
-                      <PlanRisks>⚠ Risks: {job.plan.risks.join(', ')}</PlanRisks>
-                    )}
-
-                    {job.status === 'AWAITING_APPROVAL' && (
+                    {jobStatus === 'AWAITING_APPROVAL' && (
                       <ApprovalGate>
                         <ApprovalLabel>Awaiting approval</ApprovalLabel>
                         <ApprovalBody>
@@ -568,10 +736,43 @@ export default function IssueDetailPage() {
                             Reject plan
                           </Button>
                         </ApprovalActions>
-                        {rejectError && <ErrorBanner>{rejectError}</ErrorBanner>}
+                        {actionError && <ErrorBanner>{actionError}</ErrorBanner>}
                       </ApprovalGate>
                     )}
+
+                    {jobStatus === 'COMPLETED' && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => router.push(`/${username}/${repoName}/pulls`)}
+                      >
+                        <Icon name="git-pull-request" size={12} />
+                        View pull request
+                      </Button>
+                    )}
                   </>
+                )}
+
+                {/* Live event timeline */}
+                {allEvents.length > 0 && (
+                  <Timeline>
+                    <TimelineHeader>Activity</TimelineHeader>
+                    {allEvents.map(event => {
+                      const hint = eventPayloadHint(event);
+                      return (
+                        <TimelineItem key={event.id}>
+                          <TimelineDot variant={dotVariant(event.type)} />
+                          <span>
+                            {EVENT_LABELS[event.type] ?? event.type}
+                            {hint && <TimelinePayload>{hint}</TimelinePayload>}
+                          </span>
+                          <TimelineTime>
+                            {new Date(event.createdAt).toLocaleTimeString()}
+                          </TimelineTime>
+                        </TimelineItem>
+                      );
+                    })}
+                  </Timeline>
                 )}
               </AgentBody>
             )}
@@ -585,7 +786,12 @@ export default function IssueDetailPage() {
             <RailRow><RailLabel>Status</RailLabel>{issue.status}</RailRow>
             <RailRow><RailLabel>Author</RailLabel>{issue.author.username}</RailRow>
             <RailRow><RailLabel>Created</RailLabel>{new Date(issue.createdAt).toLocaleDateString()}</RailRow>
-            {job && <RailRow><RailLabel>Agent</RailLabel>{job.status.replace(/_/g, ' ')}</RailRow>}
+            {job && (
+              <RailRow>
+                <RailLabel>Agent</RailLabel>
+                {jobStatus.replace(/_/g, ' ').toLowerCase()}
+              </RailRow>
+            )}
           </RailCard>
         </div>
       </IssueGrid>

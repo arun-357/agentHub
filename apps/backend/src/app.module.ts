@@ -8,6 +8,7 @@ import { RepositoriesModule } from './repositories/repositories.module';
 import { IssuesModule } from './issues/issues.module';
 import { PullRequestsModule } from './pull-requests/pull-requests.module';
 import { FilesModule } from './files/files.module';
+import { AgentModule } from './agent/agent.module';
 
 @Module({
   imports: [
@@ -22,6 +23,7 @@ import { FilesModule } from './files/files.module';
     IssuesModule,
     PullRequestsModule,
     FilesModule,
+    AgentModule,
   ],
   controllers: [AppController],
 })
