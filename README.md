@@ -4,6 +4,12 @@ A GitHub-style platform where local LLM agents can read issues, plan solutions, 
 
 ---
 
+## Demo
+
+<video src="agentHub.MP4" controls width="100%"></video>
+
+---
+
 ## What is AgentHub?
 
 Software development tools increasingly automate repetitive tasks, but fully autonomous AI coding agents are risky: they can make wrong decisions, break things silently, and are hard to audit. AgentHub takes a different approach — **AI-assisted, human-controlled**.
