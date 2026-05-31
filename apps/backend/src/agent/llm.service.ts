@@ -1,25 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
-function mergeSnippet(original: string, snippet: string): string {
-  const origLines = original.split('\n').length;
-  const snippetLines = snippet.split('\n').length;
-  // If the snippet is nearly as long as the original, the LLM output the full file — use it directly
-  if (snippetLines >= origLines * 0.8) {
-    return snippet;
-  }
-  // Insert before the last `export default` or `module.exports` line
-  const exportRe = /(export default |module\.exports\s*=)/g;
-  const matches = [...original.matchAll(exportRe)];
-  if (matches.length) {
-    const lastMatch = matches[matches.length - 1];
-    const idx = lastMatch.index ?? original.length;
-    return original.slice(0, idx) + snippet + '\n\n' + original.slice(idx);
-  }
-  // Fallback: append to end
-  return original + '\n\n' + snippet;
-}
-
 @Injectable()
 export class LlmService {
   private readonly logger = new Logger(LlmService.name);
@@ -56,21 +37,39 @@ export class LlmService {
       const prompt = `Create a new source code file.
 File: ${filePath}
 Instruction: ${instruction}
-Respond with ONLY the file content. No markdown fences.`;
+Respond with ONLY the file content. No markdown fences, no explanations.`;
       return this.generate(prompt);
     }
 
-    // Two-phase approach: ask LLM for ONLY the new snippet, then merge it in.
-    // This prevents small models from rewriting/deleting existing code.
-    const snippetPrompt = `You are adding new code to an existing file. Output ONLY the new code to insert.
-DO NOT output the full file. DO NOT repeat existing code. ONLY output the new addition.
+    // Show the LLM the full existing file so it has context to preserve existing code.
+    // Small models handle "return the complete updated file" better than "output only new code."
+    const prompt = `You are editing an existing source file. You MUST preserve all existing code.
 
-File: ${filePath}
-What to add: ${instruction}
+CURRENT FILE: ${filePath}
+\`\`\`
+${currentContent}
+\`\`\`
 
-Respond with ONLY the new code block. No explanations, no markdown fences.`;
+TASK: ${instruction}
 
-    const snippet = await this.generate(snippetPrompt);
-    return mergeSnippet(currentContent, snippet);
+Rules:
+- Return the COMPLETE updated file, including all existing functions and routes
+- Do NOT remove any existing code
+- Only ADD what the task describes
+- Output ONLY the raw file content — no markdown fences, no explanations
+
+Updated file:`;
+
+    const result = await this.generate(prompt);
+
+    // Safety net: if LLM returned far fewer lines than the original,
+    // it ignored existing code — append its output instead of replacing.
+    const origLines = currentContent.split('\n').length;
+    const resultLines = result.split('\n').length;
+    if (resultLines < origLines * 0.7) {
+      return currentContent + '\n\n' + result;
+    }
+
+    return result;
   }
 }
