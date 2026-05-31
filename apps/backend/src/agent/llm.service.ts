@@ -1,6 +1,25 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
+function mergeSnippet(original: string, snippet: string): string {
+  const origLines = original.split('\n').length;
+  const snippetLines = snippet.split('\n').length;
+  // If the snippet is nearly as long as the original, the LLM output the full file — use it directly
+  if (snippetLines >= origLines * 0.8) {
+    return snippet;
+  }
+  // Insert before the last `export default` or `module.exports` line
+  const exportRe = /(export default |module\.exports\s*=)/g;
+  const matches = [...original.matchAll(exportRe)];
+  if (matches.length) {
+    const lastMatch = matches[matches.length - 1];
+    const idx = lastMatch.index ?? original.length;
+    return original.slice(0, idx) + snippet + '\n\n' + original.slice(idx);
+  }
+  // Fallback: append to end
+  return original + '\n\n' + snippet;
+}
+
 @Injectable()
 export class LlmService {
   private readonly logger = new Logger(LlmService.name);
@@ -33,23 +52,25 @@ export class LlmService {
     currentContent: string,
     instruction: string,
   ): Promise<string> {
-    const prompt = currentContent
-      ? `You are editing a source code file. Make ONLY the requested change.
+    if (!currentContent) {
+      const prompt = `Create a new source code file.
+File: ${filePath}
+Instruction: ${instruction}
+Respond with ONLY the file content. No markdown fences.`;
+      return this.generate(prompt);
+    }
+
+    // Two-phase approach: ask LLM for ONLY the new snippet, then merge it in.
+    // This prevents small models from rewriting/deleting existing code.
+    const snippetPrompt = `You are adding new code to an existing file. Output ONLY the new code to insert.
+DO NOT output the full file. DO NOT repeat existing code. ONLY output the new addition.
 
 File: ${filePath}
-Current content:
-${currentContent}
+What to add: ${instruction}
 
-Change to make: ${instruction}
+Respond with ONLY the new code block. No explanations, no markdown fences.`;
 
-Respond with ONLY the complete updated file content. No explanations, no markdown code fences.`
-      : `You are creating a new source code file.
-
-File: ${filePath}
-Content to create: ${instruction}
-
-Respond with ONLY the file content. No explanations, no markdown code fences.`;
-
-    return this.generate(prompt);
+    const snippet = await this.generate(snippetPrompt);
+    return mergeSnippet(currentContent, snippet);
   }
 }

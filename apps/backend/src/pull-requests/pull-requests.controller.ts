@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Patch,
+  Delete,
   Body,
   Param,
   UseGuards,
@@ -79,5 +80,23 @@ export class PullRequestsController {
     @Param('prId') prId: string,
   ) {
     return this.pullRequestsService.merge(req.user.id, repoName, prId);
+  }
+
+  @Post(':prId/close')
+  close(
+    @Request() req: { user: RequestUser },
+    @Param('repoName') repoName: string,
+    @Param('prId') prId: string,
+  ) {
+    return this.pullRequestsService.close(req.user.id, repoName, prId);
+  }
+
+  @Delete(':prId')
+  delete(
+    @Request() req: { user: RequestUser },
+    @Param('repoName') repoName: string,
+    @Param('prId') prId: string,
+  ) {
+    return this.pullRequestsService.delete(req.user.id, repoName, prId);
   }
 }

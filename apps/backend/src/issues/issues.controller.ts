@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Patch,
+  Delete,
   Body,
   Param,
   UseGuards,
@@ -61,5 +62,15 @@ export class IssuesController {
   ) {
     const repo = await this.repositoriesService.findOne(req.user.id, repoName);
     return this.issuesService.update(repo.id, issueId, dto);
+  }
+
+  @Delete(':issueId')
+  async delete(
+    @Request() req: { user: RequestUser },
+    @Param('repoName') repoName: string,
+    @Param('issueId') issueId: string,
+  ) {
+    const repo = await this.repositoriesService.findOne(req.user.id, repoName);
+    return this.issuesService.delete(repo.id, issueId);
   }
 }

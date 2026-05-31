@@ -148,6 +148,28 @@ export class PullRequestsService {
     return parseDiff(raw);
   }
 
+  async close(userId: string, repoName: string, prId: string) {
+    const repo = await this.repositoriesService.findOne(userId, repoName);
+    const pr = await this.findOne(repo.id, prId);
+
+    if (pr.status !== 'OPEN') {
+      throw new UnprocessableEntityException('Pull request is not open');
+    }
+
+    return this.prisma.pullRequest.update({
+      where: { id: prId },
+      data: { status: 'CLOSED' },
+      include: { author: authorSelect },
+    });
+  }
+
+  async delete(userId: string, repoName: string, prId: string) {
+    const repo = await this.repositoriesService.findOne(userId, repoName);
+    await this.findOne(repo.id, prId);
+    await this.prisma.pullRequest.delete({ where: { id: prId } });
+    return { deleted: true };
+  }
+
   async merge(userId: string, repoName: string, prId: string) {
     const repo = await this.repositoriesService.findOne(userId, repoName);
     const pr = await this.findOne(repo.id, prId);

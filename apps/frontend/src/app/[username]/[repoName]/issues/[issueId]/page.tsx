@@ -530,6 +530,8 @@ export default function IssueDetailPage() {
   const [assigning, setAssigning] = useState(false);
   const [approving, setApproving] = useState(false);
   const [actionError, setActionError] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const username = params.username as string;
   const repoName = params.repoName as string;
@@ -549,12 +551,26 @@ export default function IssueDetailPage() {
   // Phase 15 — real-time socket events for the active job
   const socketEvents = useAgentEvents(job?.id ?? null, handleTerminalEvent);
 
+  // Polling fallback while job is active — catches missed socket events
+  useEffect(() => {
+    if (!job) return;
+    const activeStatuses = ['PENDING', 'PLANNING', 'APPROVED', 'EXECUTING'];
+    if (!activeStatuses.includes(job.status)) return;
+    const interval = setInterval(() => void fetchJob(job.id), 5000);
+    return () => clearInterval(interval);
+  }, [job?.id, job?.status, fetchJob]);
+
   // Merged event list: historical (from job fetch) + live (from socket)
   const allEvents = useMemo(() => {
     const base = job?.events ?? [];
     const baseIds = new Set(base.map(e => e.id));
     return [...base, ...socketEvents.filter(e => !baseIds.has(e.id))];
   }, [job?.events, socketEvents]);
+
+  // Extract PR id from the PR_CREATED event so we can link directly to it
+  const prId = useMemo(() =>
+    (allEvents.find(e => e.type === 'PR_CREATED')?.payload?.prId as string | undefined) ?? null,
+  [allEvents]);
 
   useEffect(() => {
     if (!loading && !user) { router.push('/login'); return; }
@@ -607,6 +623,18 @@ export default function IssueDetailPage() {
       setJob(updated);
     } catch (err) {
       setActionError((err as Error).message);
+    }
+  }
+
+  async function handleDelete() {
+    setDeleting(true);
+    try {
+      await api.delete(`/repositories/${repoName}/issues/${issueId}`);
+      router.push(`/${username}/${repoName}`);
+    } catch (err) {
+      setActionError((err as Error).message);
+      setDeleting(false);
+      setConfirmDelete(false);
     }
   }
 
@@ -740,11 +768,11 @@ export default function IssueDetailPage() {
                       </ApprovalGate>
                     )}
 
-                    {jobStatus === 'COMPLETED' && (
+                    {prId && (
                       <Button
-                        variant="ghost"
+                        variant="primary"
                         size="sm"
-                        onClick={() => router.push(`/${username}/${repoName}/pulls`)}
+                        onClick={() => router.push(`/${username}/${repoName}/pulls/${prId}`)}
                       >
                         <Icon name="git-pull-request" size={12} />
                         View pull request
@@ -793,6 +821,30 @@ export default function IssueDetailPage() {
               </RailRow>
             )}
           </RailCard>
+
+          <div style={{ marginTop: 12 }}>
+            {!confirmDelete ? (
+              <Button variant="danger" size="sm" onClick={() => setConfirmDelete(true)}>
+                <Icon name="trash" size={12} />
+                Delete issue
+              </Button>
+            ) : (
+              <div>
+                <p style={{ fontSize: 12, color: theme.colors.fg2, fontFamily: theme.fonts.sans, marginBottom: 8, lineHeight: 1.5 }}>
+                  Permanently deletes this issue and its agent job.
+                  {prId ? ' The pull request it created will be closed.' : ''}
+                </p>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <Button variant="danger" size="sm" onClick={handleDelete} disabled={deleting}>
+                    {deleting ? 'Deleting…' : 'Confirm delete'}
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </IssueGrid>
     </>

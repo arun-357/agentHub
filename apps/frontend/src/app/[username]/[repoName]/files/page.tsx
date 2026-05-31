@@ -171,6 +171,32 @@ const ContentCode = styled.pre`
   flex: 1;
 `;
 
+const ShikiWrap = styled.div`
+  flex: 1;
+  overflow: auto;
+
+  pre {
+    margin: 0;
+    padding: 20px;
+    font-family: ${theme.fonts.mono} !important;
+    font-size: 13px;
+    line-height: 1.65;
+    background: transparent !important;
+    overflow: visible;
+  }
+`;
+
+function detectLanguage(filePath: string): string {
+  const ext = filePath.split('.').pop()?.toLowerCase() ?? '';
+  const map: Record<string, string> = {
+    ts: 'typescript', tsx: 'tsx', js: 'javascript', jsx: 'jsx',
+    json: 'json', md: 'markdown', css: 'css', html: 'html',
+    py: 'python', sh: 'bash', yaml: 'yaml', yml: 'yaml',
+    prisma: 'prisma', sql: 'sql', txt: 'text',
+  };
+  return map[ext] ?? 'text';
+}
+
 const EmptyContent = styled.div`
   flex: 1;
   display: flex;
@@ -259,6 +285,7 @@ export default function FilesPage() {
   const [branch, setBranch] = useState(searchParams.get('branch') || 'main');
   const [selectedPath, setSelectedPath] = useState(searchParams.get('path') || '');
   const [fileContent, setFileContent] = useState<string | null>(null);
+  const [highlighted, setHighlighted] = useState<string | null>(null);
   const [contentLoading, setContentLoading] = useState(false);
   const [treeNodes, setTreeNodes] = useState<TreeNode[]>([]);
   const [branches, setBranches] = useState<BranchInfo[]>([]);
@@ -303,6 +330,15 @@ export default function FilesPage() {
       .catch(() => setTreeLoading(false));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, loading]);
+
+  useEffect(() => {
+    if (!fileContent || !selectedPath) { setHighlighted(null); return; }
+    const lang = detectLanguage(selectedPath);
+    import('shiki')
+      .then(({ codeToHtml }) => codeToHtml(fileContent, { lang, theme: 'github-light' }))
+      .then(setHighlighted)
+      .catch(() => setHighlighted(null));
+  }, [fileContent, selectedPath]);
 
   async function handleDirToggle(node: TreeNode) {
     if (node.expanded) {
@@ -415,6 +451,8 @@ export default function FilesPage() {
                     <SkeletonBlock h="13px" w="80%" style={{ marginBottom: 8 }} />
                     <SkeletonBlock h="13px" w="65%" />
                   </div>
+                ) : highlighted ? (
+                  <ShikiWrap dangerouslySetInnerHTML={{ __html: highlighted }} />
                 ) : (
                   <ContentCode>{fileContent}</ContentCode>
                 )}

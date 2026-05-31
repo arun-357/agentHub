@@ -117,7 +117,12 @@ export class GitService {
         .map((line) => {
           const tabIdx = line.indexOf('\t');
           const meta = line.slice(0, tabIdx).trim().split(/\s+/);
-          const name = line.slice(tabIdx + 1);
+          // git ls-tree returns full paths from repo root even when given a subPath.
+          // Strip the subPath prefix so callers always get names relative to the requested dir.
+          let name = line.slice(tabIdx + 1);
+          if (treePath && name.startsWith(treePath)) {
+            name = name.slice(treePath.length);
+          }
           const isDir = meta[1] === 'tree';
           const size = isDir ? 0 : parseInt(meta[3]) || 0;
           return {
@@ -130,6 +135,16 @@ export class GitService {
           if (a.type !== b.type) return a.type === 'dir' ? -1 : 1;
           return a.name.localeCompare(b.name);
         });
+    } catch {
+      return [];
+    }
+  }
+
+  async listAllFiles(repoPath: string, branch: string): Promise<string[]> {
+    const git = this.getGit(repoPath);
+    try {
+      const raw = await git.raw(['ls-tree', '-r', '--name-only', branch]);
+      return raw.split('\n').filter(Boolean).sort();
     } catch {
       return [];
     }

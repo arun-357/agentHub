@@ -156,6 +156,21 @@ const MergeBanner = styled.div`
   font-family: ${theme.fonts.sans};
 `;
 
+const ClosedBanner = styled.div`
+  background: ${theme.colors.redSoft};
+  border: 1px solid #ffc1c0;
+  border-radius: ${theme.radii.lg};
+  padding: 16px 20px;
+  margin-bottom: 20px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+  font-weight: 500;
+  color: ${theme.colors.red};
+  font-family: ${theme.fonts.sans};
+`;
+
 const DiffSummaryBar = styled.div`
   display: flex;
   align-items: center;
@@ -311,6 +326,11 @@ export default function PRDetailPage() {
   const [diff, setDiff] = useState<ParsedDiff | null>(null);
   const [merging, setMerging] = useState(false);
   const [mergeError, setMergeError] = useState('');
+  const [closing, setClosing] = useState(false);
+  const [closeError, setCloseError] = useState('');
+  const [reviewRequested, setReviewRequested] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const username = params.username as string;
   const repoName = params.repoName as string;
@@ -325,6 +345,29 @@ export default function PRDetailPage() {
         .catch(() => setDiff({ files: [], totalAdditions: 0, totalDeletions: 0 }));
     }
   }, [user, loading, router, repoName, prId]);
+
+  async function handleClose() {
+    setCloseError('');
+    setClosing(true);
+    try {
+      const updated = await api.post<PR>(`/repositories/${repoName}/pulls/${prId}/close`, {});
+      setPr(updated);
+    } catch (err) {
+      setCloseError((err as Error).message);
+    } finally { setClosing(false); }
+  }
+
+  async function handleDelete() {
+    setDeleting(true);
+    try {
+      await api.delete(`/repositories/${repoName}/pulls/${prId}`);
+      router.push(`/${username}/${repoName}`);
+    } catch (err) {
+      console.error(err);
+      setDeleting(false);
+      setConfirmDelete(false);
+    }
+  }
 
   async function handleMerge() {
     setMergeError('');
@@ -390,12 +433,40 @@ export default function PRDetailPage() {
                 {mergeError}
               </div>
             )}
+            {closeError && (
+              <div style={{ color: theme.colors.red, fontSize: 13, marginTop: 8, fontFamily: theme.fonts.sans }}>
+                {closeError}
+              </div>
+            )}
+            {reviewRequested && (
+              <div style={{ color: theme.colors.green, fontSize: 13, marginTop: 8, fontFamily: theme.fonts.sans }}>
+                Review requested — a maintainer has been notified.
+              </div>
+            )}
           </MergeText>
-          <Button variant="primary" onClick={handleMerge} disabled={merging}>
-            <Icon name="git-pull-request" size={13} />
-            {merging ? 'Merging…' : 'Merge pull request'}
-          </Button>
+          <div style={{ display: 'flex', gap: 8 }}>
+            {!reviewRequested && (
+              <Button variant="ghost" onClick={() => setReviewRequested(true)}>
+                <Icon name="users" size={13} />
+                Request review
+              </Button>
+            )}
+            <Button variant="danger" onClick={handleClose} disabled={closing}>
+              {closing ? 'Closing…' : 'Close pull request'}
+            </Button>
+            <Button variant="primary" onClick={handleMerge} disabled={merging}>
+              <Icon name="git-pull-request" size={13} />
+              {merging ? 'Merging…' : 'Merge pull request'}
+            </Button>
+          </div>
         </MergeCard>
+      )}
+
+      {pr.status === 'CLOSED' && (
+        <ClosedBanner>
+          <Icon name="x" size={16} />
+          Pull request closed
+        </ClosedBanner>
       )}
 
       {pr.status === 'MERGED' && (
@@ -404,6 +475,28 @@ export default function PRDetailPage() {
           <span>Pull request merged into <code>{pr.baseBranch}</code></span>
         </MergeBanner>
       )}
+
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 20 }}>
+        {confirmDelete ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontSize: 13, color: theme.colors.fg2, fontFamily: theme.fonts.sans }}>
+              Delete this pull request permanently?
+            </span>
+            <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(false)} disabled={deleting}>
+              Cancel
+            </Button>
+            <Button variant="danger" size="sm" onClick={handleDelete} disabled={deleting}>
+              <Icon name="trash" size={12} />
+              {deleting ? 'Deleting…' : 'Yes, delete'}
+            </Button>
+          </div>
+        ) : (
+          <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(true)}>
+            <Icon name="trash" size={12} />
+            Delete pull request
+          </Button>
+        )}
+      </div>
 
       {diff && (
         <>

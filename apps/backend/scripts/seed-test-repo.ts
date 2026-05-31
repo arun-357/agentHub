@@ -186,12 +186,30 @@ async function main() {
     console.log(`Seeding for user: ${user.username} (pass a username as arg to choose a different one)`);
   }
 
-  // Idempotent: skip if already exists
+  // Idempotent: skip if DB record AND disk files both exist
   const existing = await prisma.repository.findUnique({
     where: { ownerId_name: { ownerId: user.id, name: 'task-manager-api' } },
   });
   if (existing) {
-    console.log('✓ task-manager-api already exists (id:', existing.id + ')');
+    const existingRepoPath = path.join(REPOS_PATH, existing.id);
+    const hasFiles = Object.keys(FILES).every(f =>
+      fs.existsSync(path.join(existingRepoPath, f)),
+    );
+    if (hasFiles) {
+      console.log('✓ task-manager-api already exists (id:', existing.id + ')');
+      return;
+    }
+    // DB record exists but files are missing — re-write them
+    console.log('Re-writing missing files for existing repo:', existing.id);
+    for (const [filePath, content] of Object.entries(FILES)) {
+      const full = path.join(existingRepoPath, filePath);
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(full, content, 'utf-8');
+      console.log('  wrote:', filePath);
+    }
+    const git = (cmd: string) => execSync(cmd, { cwd: existingRepoPath, stdio: 'inherit' });
+    try { git('git add .'); git('git commit -m "Restore seed files"'); } catch { /* nothing to commit */ }
+    console.log('✓ Files restored for task-manager-api');
     return;
   }
 
@@ -218,7 +236,7 @@ async function main() {
 
   // Git init + commit
   const git = (cmd: string) => execSync(cmd, { cwd: repoPath, stdio: 'ignore' });
-  git('git init');
+  git('git init -b main');
   git('git config user.name "AgentHub"');
   git('git config user.email "agent@agenthub.local"');
   git('git add .');

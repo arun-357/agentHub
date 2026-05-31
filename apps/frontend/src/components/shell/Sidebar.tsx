@@ -194,7 +194,7 @@ export function Sidebar() {
       <List>
         <Item active={pathname === '/inbox'} onClick={() => router.push('/inbox')}>
           <span className="icon"><Icon name="inbox" size={15} /></span>
-          <span className="label">Agent inbox</span>
+          <span className="label">Agent Activity</span>
         </Item>
         <Item active={pathname === '/dashboard'} onClick={() => router.push('/dashboard')}>
           <span className="icon"><Icon name="book" size={15} /></span>

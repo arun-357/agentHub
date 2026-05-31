@@ -106,6 +106,21 @@ export class AgentService {
     });
   }
 
+  async getAllJobsForUser(userId: string) {
+    return this.prisma.agentJob.findMany({
+      where: { issue: { authorId: userId } },
+      include: {
+        events: { orderBy: { createdAt: 'asc' } },
+        issue: {
+          include: {
+            repository: { include: { owner: { select: { username: true } } } },
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
   // ─── Phase 13: Planning ───────────────────────────────────────────────────────
 
   private async runPlanningAgent(
@@ -129,12 +144,11 @@ export class AgentService {
         issue.repository.id,
       );
       const files = await this.gitService
-        .listFilesAtBranch(repoPath, 'main')
-        .catch(() => []);
+        .listAllFiles(repoPath, 'main')
+        .catch(() => [] as string[]);
       const fileList =
-        files
-          .map((f) => `${f.type === 'dir' ? '[dir]' : '[file]'} ${f.name}`)
-          .join('\n') || '(empty repository)';
+        files.map((f: string) => `[file] ${f}`).join('\n') ||
+        '(empty repository)';
 
       const prompt = `You are an AI developer agent working on a software project.
 
@@ -194,6 +208,15 @@ Generate a concise JSON plan to solve this issue. Respond with ONLY valid JSON, 
 
     const repoPath = this.repositoriesService.getRepoPath(issue.repositoryId);
 
+    // Always start from main — self-heals any leftover branch state from prior jobs
+    await this.gitService
+      .checkoutBranch(repoPath, 'main')
+      .catch((err: Error) => {
+        this.logger.warn(
+          `Pre-job checkout to main failed for ${repoPath}: ${err.message}`,
+        );
+      });
+
     // Create branch
     const branchStep = plan.steps.find((s) => s.type === 'create_branch');
     const branchName = this.sanitizeBranchName(
@@ -241,7 +264,7 @@ Generate a concise JSON plan to solve this issue. Respond with ONLY valid JSON, 
     const prTitle =
       prStep?.title ?? `Agent: ${plan.summary ?? 'resolve issue'}`;
     try {
-      await this.prisma.pullRequest.create({
+      const pr = await this.prisma.pullRequest.create({
         data: {
           title: prTitle,
           body: plan.summary ?? '',
@@ -254,6 +277,7 @@ Generate a concise JSON plan to solve this issue. Respond with ONLY valid JSON, 
       await this.addEvent(jobId, 'PR_CREATED', {
         title: prTitle,
         branch: branchName,
+        prId: pr.id,
       });
     } catch (err: any) {
       this.logger.warn(`PR creation failed: ${err.message}`);

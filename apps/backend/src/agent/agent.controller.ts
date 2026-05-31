@@ -5,9 +5,11 @@ import {
   Param,
   Body,
   UseGuards,
+  Request,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RequestUser } from '../auth/strategies/jwt.strategy';
 import { AgentService } from './agent.service';
 import { CreateJobDto } from './dto/create-job.dto';
 
@@ -15,6 +17,11 @@ import { CreateJobDto } from './dto/create-job.dto';
 @UseGuards(JwtAuthGuard)
 export class AgentController {
   constructor(private agentService: AgentService) {}
+
+  @Get()
+  getAllJobs(@Request() req: { user: RequestUser }) {
+    return this.agentService.getAllJobsForUser(req.user.id);
+  }
 
   @Post()
   create(@Body() dto: CreateJobDto) {
